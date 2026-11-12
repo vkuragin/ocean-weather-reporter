@@ -58,7 +58,8 @@ class WeatherAgentServiceTest {
     when(cache.find("Lisbon"))
         .thenReturn(
             Optional.of(new WeatherReportCache.CachedReport("Lisbon, Portugal", REPORT)));
-    WeatherAgentService service = new WeatherAgentService(generator, cache, emailTool);
+    WeatherAgentService service =
+        new WeatherAgentService(generator, cache, new ReportDelivery(emailTool));
 
     WeatherAgentService.Result result = service.createReport(new WeatherRequest("Lisbon", null));
 
@@ -84,7 +85,8 @@ class WeatherAgentServiceTest {
             })
         .when(emailTool)
         .sendReport(anyString(), anyString(), eq("reader@example.com"), any());
-    WeatherAgentService service = new WeatherAgentService(generator, cache, emailTool);
+    WeatherAgentService service =
+        new WeatherAgentService(generator, cache, new ReportDelivery(emailTool));
 
     WeatherAgentService.Result result =
         service.createReport(new WeatherRequest("Lisbon", "reader@example.com"));
@@ -93,6 +95,49 @@ class WeatherAgentServiceTest {
     verifyNoInteractions(generator);
     verify(emailTool)
         .sendReport(eq("Lisbon, Portugal"), eq(REPORT), eq("reader@example.com"), any());
+  }
+
+  @Test
+  void printsCachedReportWhenEmailDeliveryFails() {
+    WeatherReportGenerator generator = mock(WeatherReportGenerator.class);
+    WeatherReportCache cache = mock(WeatherReportCache.class);
+    EmailTool emailTool = mock(EmailTool.class);
+    when(cache.find("Lisbon"))
+        .thenReturn(Optional.of(new WeatherReportCache.CachedReport("Lisbon, Portugal", REPORT)));
+    doAnswer(
+            invocation -> {
+              EmailTool.DeliveryState state = invocation.getArgument(3);
+              state.failed("SMTP unavailable");
+              return "Email delivery failed";
+            })
+        .when(emailTool)
+        .sendReport(anyString(), anyString(), anyString(), any());
+    WeatherAgentService service =
+        new WeatherAgentService(generator, cache, new ReportDelivery(emailTool));
+    ByteArrayOutputStream output = captureOutput();
+
+    WeatherAgentService.Result result =
+        service.createReport(new WeatherRequest("Lisbon", "reader@example.com"));
+
+    assertEquals("email-failed", result.delivery());
+    assertTrue(output.toString(StandardCharsets.UTF_8).contains(REPORT));
+    verifyNoInteractions(generator);
+  }
+
+  @Test
+  void treatsWhitespaceOnlyEmailAsAbsent() {
+    WeatherReportGenerator generator = mock(WeatherReportGenerator.class);
+    WeatherReportCache cache = mock(WeatherReportCache.class);
+    EmailTool emailTool = mock(EmailTool.class);
+    when(cache.find("Lisbon"))
+        .thenReturn(Optional.of(new WeatherReportCache.CachedReport("Lisbon, Portugal", REPORT)));
+    WeatherAgentService service =
+        new WeatherAgentService(generator, cache, new ReportDelivery(emailTool));
+
+    WeatherAgentService.Result result = service.createReport(new WeatherRequest("Lisbon", "  "));
+
+    assertEquals("stdout", result.delivery());
+    verifyNoInteractions(generator, emailTool);
   }
 
   @Test
@@ -149,13 +194,18 @@ class WeatherAgentServiceTest {
   @Test
   void reportsSuccessfulEmailDeliveryWhenGeneratorSendsEmail() {
     WeatherReportGenerator generator = generatorSendingEmail(coastalResult());
-    WeatherAgentService service = service(generator);
+    WeatherReportCache cache = mock(WeatherReportCache.class);
+    when(cache.find(anyString())).thenReturn(Optional.empty());
+    EmailTool emailTool = mock(EmailTool.class);
+    WeatherAgentService service =
+        new WeatherAgentService(generator, cache, new ReportDelivery(emailTool));
 
     WeatherAgentService.Result result =
         service.createReport(new WeatherRequest("Lisbon", "reader@example.com"));
 
     assertEquals("email", result.delivery());
     verify(generator).generate(anyString(), any(), any(), eq("reader@example.com"));
+    verifyNoInteractions(emailTool);
   }
 
   @Test
@@ -172,7 +222,7 @@ class WeatherAgentServiceTest {
   private static WeatherAgentService service(WeatherReportGenerator generator) {
     WeatherReportCache cache = mock(WeatherReportCache.class);
     when(cache.find(anyString())).thenReturn(Optional.empty());
-    return new WeatherAgentService(generator, cache, mock(EmailTool.class));
+    return new WeatherAgentService(generator, cache, new ReportDelivery(mock(EmailTool.class)));
   }
 
   private static WeatherReportGenerator generatorReturning(
