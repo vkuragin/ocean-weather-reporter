@@ -1,16 +1,26 @@
 # Ocean Weather Reporter
 
-An AI Agent (Java 21/Spring Boot/Spring AI/Open AI) that geocodes a requested place, checks proximity to marine forecast grid cells,
-fetches weather and ocean conditions, and uses Spring AI with OpenAI to prepare a sourced report. 
-Then sends the complete report to the email specified by user. Generated reports stored in memory in order to eliminate repeated work.
+A Java 21 application built with Spring Boot and Spring AI that uses OpenAI tools to resolve a requested place,
+check proximity to marine forecast grid cells, fetch weather and ocean conditions, and prepare a sourced report.
+Reports are generated asynchronously, cached in memory, and optionally sent to the email supplied in the request.
 
 Weather data is from Open-Meteo; nearby-place suggestions use OpenStreetMap Overpass.
 
 ## Run
 
-Set `OPENAI_API_KEY` and run `mvn spring-boot:run`. Email delivery is optional; set `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_USERNAME`, `SMTP_PASSWORD`, and optionally `SMTP_AUTH`, `SMTP_STARTTLS`. Without SMTP configuration reports are
-returned in the HTTP response and printed to standard output. Credentials are read only from environment variables.
+Install Java 21 and Maven, set `OPENAI_API_KEY`, and run:
+
+```shell
+mvn spring-boot:run
+```
+
+The API listens on port `8080` by default. Email delivery is enabled by `spring.mail.enabled`, which defaults to `true`.
+For email delivery, set `WEATHER_REPORTER_SMTP_USERNAME` and `WEATHER_REPORTER_SMTP_PASSWORD`. The bundled configuration
+uses `smtp.gmail.com:587` with SMTP authentication and STARTTLS. Change the `spring.mail` properties in
+`src/main/resources/application.yml` to use another SMTP server.
+
+Omit `email` from the request or set `spring.mail.enabled=false` to receive reports without email delivery.
+Reports are available in the completed task result; reports without email delivery are also printed to standard output.
 
 ## Request
 
@@ -23,39 +33,92 @@ returned in the HTTP response and printed to standard output. Credentials are re
 }
 ```
 
-Example response:
+`location` must be nonblank. `email` is optional and must be valid when provided. Invalid request fields return `400 Bad Request`.
+
+Example submission response:
 
 ```json
 {
-  "taskId": "...",
-  "statusUrl": "/api/v1/weather/tasks/...",
+  "taskId": "550e8400-e29b-41d4-a716-446655440000",
+  "statusUrl": "/api/v1/weather/tasks/550e8400-e29b-41d4-a716-446655440000",
   "status": "PENDING"
 }
 ```
 
-Poll `GET /api/v1/weather/tasks/{taskId}`. The response moves through `PENDING`, `RUNNING`, `SUCCEEDED`, or `FAILED`;
-completed tasks include the report under `result`, and failed tasks include an `error` message. Unknown task IDs return
-404. The task registry is in memory and is cleared when the process restarts. A location outside
-`MAX_COASTAL_DISTANCE_KM` becomes a failed task with up to five nearby coastal suggestions. The suggestion search radius
-is configurable with `SUGGESTION_RADIUS_KM`.
+Poll `GET /api/v1/weather/tasks/{taskId}`. Tasks normally move from `PENDING` to `RUNNING`, then `SUCCEEDED` or `FAILED`.
+Completed tasks include `result.location`, `result.report`, and `result.delivery`; failed tasks include an `error` message.
+Unknown task IDs return `404 Not Found`. Background processing failures are recorded in the task rather than returned
+as an error response to the original POST. If the task cannot be queued, it is marked `FAILED`, although the submission
+response still reports `PENDING`.
+
+A location outside `agent.max-coastal-distance-km` (default `30` km) becomes a failed task with nearby coastal
+suggestions when available. Suggestions are searched within `agent.suggestion-radius-km` (default `100` km),
+ranked by distance to the nearest marine grid cell, and limited by `agent.suggestion-count` (default `3`).
+
+## Report generation and delivery
+
+For a cache miss, the model is instructed to call `search_weather_and_ocean` before writing the report. The service
+requires a successful weather search before accepting the generated report. Both weather and email tools are registered
+with Spring AI; when email is requested and enabled, the prompt also instructs the model to call `send_email`.
+The recipient is kept in tool context rather than supplied as a model-generated argument.
+
+Cached reports skip the model and weather API calls. When email is requested for a cached report, the service calls
+the email delivery path directly.
+
+The task result uses these delivery values:
+
+| `result.delivery` | Meaning |
+| --- | --- |
+| `email` | The report was sent by email. |
+| `stdout` | Email was omitted or disabled; the report was printed to standard output. |
+| `email-failed` | Email delivery failed after retries; the report was printed to standard output. |
+| `email-not-sent` | The model did not invoke the email tool; the report was printed to standard output. |
+
+Email delivery failure normally leaves the task `SUCCEEDED` with the report available in `result`.
 
 ## Configuration
 
-`application.yml` supports configurable retry count, initial delay, and multiplier for web API and mail calls. Spring
-AI's model retry policy is configured under `spring.ai.retry`. OpenAI uses `OPENAI_MODEL` (default `gpt-4o-mini`).
+Configure application properties in `src/main/resources/application.yml`.
 
-Open-Meteo endpoints and request behavior are configured under `open-meteo`: geocoding, weather, and marine base URLs;
-weather and marine forecast durations; marine cell selection; and connect/read timeouts. The client sends explicit
-Celsius and km/h weather units and retries only connection failures and upstream 5xx responses.
+| Property | Bundled default |
+| --- | --- |
+| `server.port` | `8080` |
+| `spring.ai.openai.chat.options.model` | `gpt-4o-mini` |
+| `spring.ai.openai.chat.options.temperature` | `0.2` |
+| `agent.retry.max-attempts` | `3` |
+| `agent.retry.delay-ms` | `1000` |
+| `agent.retry.multiplier` | `1.5` |
+| `open-meteo.weather-forecast-days` | `3` |
+| `open-meteo.marine-forecast-days` | `1` |
+| `open-meteo.marine-cell-selection` | `sea` |
+| `open-meteo.connect-timeout-ms` | `3000` |
+| `open-meteo.read-timeout-ms` | `10000` |
 
-The service logs request location, email presence (not the address), coastal-distance decisions, complete prompts,
-generated reports, and delivery results. Configure log retention/access appropriately because prompts and reports can
-contain user-requested content.
+The OpenAI API key is read from `OPENAI_API_KEY`. The model is configured by
+`spring.ai.openai.chat.options.model`; the YAML does not define an `OPENAI_MODEL` placeholder.
 
-When an email is supplied in the request and mail delivery is enabled, the report prompt exposes a Spring AI`send_email`
-tool. The recipient is kept in tool context rather than supplied as a model-generated argument; delivery retries use the
-`agent.retry` settings. If the model does not invoke the tool or delivery fails, the report is printed to standard
-output.
+The `agent.retry` settings govern Open-Meteo, Overpass, and email retries. Open-Meteo retries connection failures
+and upstream 5xx responses. Overpass retries runtime failures and returns no suggestions when attempts are exhausted;
+email retries exceptions before reporting delivery failure. Spring AI's separate model retry policy is configured
+under `spring.ai.retry`, with `3` attempts and backoff starting at `1` second, multiplied by `2`, up to `10` seconds.
+
+Open-Meteo endpoints are configurable under `open-meteo.geocoding-url`, `open-meteo.weather-url`, and
+`open-meteo.marine-url`. Weather requests use explicit Celsius and km/h units and automatic time zone selection.
+
+## In-memory state
+
+The report cache key combines the requested location, trimmed and lowercased, with the current UTC date.
+A cache hit reuses the resolved location and generated report. Different spellings or aliases are separate keys,
+and concurrent cache misses can generate duplicate reports.
+
+The task registry and report cache are local to each application instance and are cleared on restart.
+Old entries are not automatically removed; a new UTC date prevents reuse of older reports without deleting them.
+
+## Logging and data sources
+
+The service logs requested locations, coastal-distance decisions, complete prompts, generated reports, and delivery
+results. Request logging records email presence, while email delivery logs include the recipient address.
+Configure log retention and access for this content.
 
 The nearest marine grid-cell coordinate is used as an approximation of distance to shore. This service is informational;
 marine forecast grids and public geodata are not suitable for navigation or safety decisions.
