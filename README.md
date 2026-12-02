@@ -2,13 +2,30 @@
 
 A Java 21 application built with Spring Boot and Spring AI that uses OpenAI tools to resolve a requested place,
 check proximity to marine forecast grid cells, fetch weather and ocean conditions, and prepare a sourced report.
-Reports are generated asynchronously, cached in memory, and optionally sent to the email supplied in the request.
+The HTTP API generates reports asynchronously. The command-line runner generates one report per invocation.
+Reports are cached in memory and can be sent to a supplied email address.
 
 Weather data is from Open-Meteo; nearby-place suggestions use OpenStreetMap Overpass.
 
 ## Run
 
-Install Java 21 and Maven, set `OPENAI_API_KEY`, and run:
+Install Java 21 and Maven and set `OPENAI_API_KEY`.
+
+### Generate one report
+
+Build the jar and pass the location as a positional argument. Quote names containing spaces.
+
+```shell
+mvn package
+java -jar target/ocean-weather-reporter-0.0.1-SNAPSHOT.jar "Miami Beach"
+```
+
+The command prints one report and exits. To request email delivery, supply the email address
+as the second argument. Invalid input or a report generation error gives a nonzero exit status.
+
+### Start the HTTP API
+
+Start the application without a location to serve HTTP requests.
 
 ```shell
 mvn spring-boot:run
