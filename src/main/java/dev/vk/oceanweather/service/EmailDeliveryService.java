@@ -3,6 +3,7 @@ package dev.vk.oceanweather.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.lang.Nullable;
@@ -13,6 +14,8 @@ import org.springframework.stereotype.Service;
 
 /** SMTP adapter used by the AI tool; keeping it as a separate bean makes Spring Retry proxying effective. */
 @Service
+@ConditionalOnProperty(
+    prefix = "spring.mail", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class EmailDeliveryService {
 
   private static final Logger log = LoggerFactory.getLogger(EmailDeliveryService.class);

@@ -4,13 +4,14 @@ import dev.vk.oceanweather.service.WeatherAgentService.DeliveryException;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EmailTool {
   private final EmailDeliveryService deliveryService;
 
-  public EmailTool(EmailDeliveryService deliveryService) {
+  public EmailTool(@Nullable EmailDeliveryService deliveryService) {
     this.deliveryService = deliveryService;
   }
 
@@ -30,6 +31,9 @@ public class EmailTool {
 
   public String sendReport(String location, String report, String recipient, DeliveryState state) {
     try {
+      if (deliveryService == null) {
+        throw new DeliveryException("Email delivery is disabled.", null);
+      }
       deliveryService.send(location, report, recipient);
       state.sent();
       return "Email sent successfully.";

@@ -38,21 +38,20 @@ public class Config {
   @Bean
   public WeatherReportGenerator weatherReportGenerator(
       ChatClient openAiChatClient, WeatherSearchTool weatherSearchTool, EmailTool emailTool) {
-    return (prompt, searchState, deliveryState, requestedEmail) ->
-        openAiChatClient
-            .prompt()
-            .user(prompt)
-            .tools(weatherSearchTool, emailTool)
-            .toolContext(
-                Map.of(
-                    "weatherSearchState",
-                    searchState,
-                    "requestedEmail",
-                    requestedEmail != null ? requestedEmail : "",
-                    "deliveryState",
-                    deliveryState))
-            .call()
-            .content();
+    return (prompt, searchState, deliveryState, requestedEmail) -> {
+      var request =
+          openAiChatClient
+              .prompt()
+              .user(prompt)
+              .tools(weatherSearchTool)
+              .toolContext(Map.of("weatherSearchState", searchState));
+      if (requestedEmail != null && !requestedEmail.isBlank()) {
+        request =
+            request.tools(emailTool)
+                .toolContext(Map.of("requestedEmail", requestedEmail, "deliveryState", deliveryState));
+      }
+      return request.call().content();
+    };
   }
 
   @Bean

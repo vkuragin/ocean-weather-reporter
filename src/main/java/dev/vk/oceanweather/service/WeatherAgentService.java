@@ -87,7 +87,9 @@ public class WeatherAgentService implements WeatherReportAgent {
     WeatherSearchTool.SearchState searchState = new WeatherSearchTool.SearchState();
     EmailTool.DeliveryState deliveryState = new EmailTool.DeliveryState();
 
-    String report = reportGenerator.generate(prompt, searchState, deliveryState, request.email());
+    String report =
+        reportGenerator.generate(
+            prompt, searchState, deliveryState, emailRequested ? request.email() : null);
 
     if (searchState.failure() != null) {
       throw searchState.failure();

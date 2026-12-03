@@ -75,8 +75,8 @@ ranked by distance to the nearest marine grid cell, and limited by `agent.sugges
 ## Report generation and delivery
 
 For a cache miss, the model is instructed to call `search_weather_and_ocean` before writing the report. The service
-requires a successful weather search before accepting the generated report. Both weather and email tools are registered
-with Spring AI; when email is requested and enabled, the prompt also instructs the model to call `send_email`.
+requires a successful weather search before accepting the generated report. The weather tool is always available.
+When email is requested and enabled, the service also registers `send_email` and instructs the model to call it.
 The recipient is kept in tool context rather than supplied as a model-generated argument.
 
 Cached reports skip the model and weather API calls. When email is requested for a cached report, the service calls

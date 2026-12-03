@@ -1,6 +1,7 @@
 package dev.vk.oceanweather.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +23,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.mail.javamail.JavaMailSender;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -48,6 +51,34 @@ class WeatherAgentServiceTest {
     assertEquals("stdout", result.delivery());
     assertTrue(output.toString(StandardCharsets.UTF_8).contains(REPORT));
     verify(generator).generate(anyString(), any(), any(), isNull());
+  }
+
+  @Test
+  void disabledMailWithARecipientGeneratesAConsoleReportWithoutSmtp() {
+    WeatherReportGenerator generator = generatorReturning(coastalResult());
+    JavaMailSender smtp = mock(JavaMailSender.class);
+    new ApplicationContextRunner()
+        .withPropertyValues("spring.mail.enabled=false")
+        .withUserConfiguration(
+            WeatherAgentService.class, ReportDelivery.class, EmailTool.class, EmailDeliveryService.class)
+        .withBean(WeatherReportGenerator.class, () -> generator)
+        .withBean(WeatherReportCache.class, () -> mock(WeatherReportCache.class))
+        .withBean(JavaMailSender.class, () -> smtp)
+        .run(context -> {
+          var request = new WeatherRequest("Lisbon", "reader@example.com");
+          var result = context.getBean(WeatherAgentService.class).report(request);
+
+          assertEquals("stdout", result.delivery());
+          assertEquals(REPORT, result.report());
+          verify(generator).generate(anyString(), any(), any(), isNull());
+          assertTrue(context.getBeansOfType(EmailDeliveryService.class).isEmpty());
+
+          var state = new EmailTool.DeliveryState();
+          context.getBean(EmailTool.class).sendReport("Lisbon", REPORT, request.email(), state);
+          assertFalse(state.sentSuccessfully());
+          assertEquals("Email delivery is disabled.", state.error());
+          verifyNoInteractions(smtp);
+        });
   }
 
   @Test
