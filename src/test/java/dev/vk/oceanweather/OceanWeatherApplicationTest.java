@@ -32,7 +32,7 @@ class OceanWeatherApplicationTest {
 
   @Test
   void startsTheHttpApiWhenOnlySpringOptionsAreSupplied() {
-    try (var context = launch(TEST_API_KEY, "--server.port=0")) {
+    try (var context = launch(TEST_API_KEY, "--server.port=0", "--spring.grpc.server.port=0")) {
       assertThat(context).isInstanceOf(WebApplicationContext.class);
       assertThat(context.isActive()).isTrue();
       assertThat(context.getBeansOfType(WeatherReportRunner.class)).isEmpty();

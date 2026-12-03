@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 
@@ -20,7 +21,8 @@ public class WeatherTaskService implements WeatherTaskManager {
   private final TaskExecutor executor;
   private final ConcurrentHashMap<UUID, TaskState> tasks = new ConcurrentHashMap<>();
 
-  public WeatherTaskService(WeatherReportAgent agent, TaskExecutor executor) {
+  public WeatherTaskService(
+      WeatherReportAgent agent, @Qualifier("weatherTaskExecutor") TaskExecutor executor) {
     this.agent = agent;
     this.executor = executor;
   }

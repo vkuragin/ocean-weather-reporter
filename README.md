@@ -2,7 +2,7 @@
 
 A Java 21 application built with Spring Boot and Spring AI that uses OpenAI tools to resolve a requested place,
 check proximity to marine forecast grid cells, fetch weather and ocean conditions, and prepare a sourced report.
-The HTTP API generates reports asynchronously. The command-line runner generates one report per invocation.
+The REST and gRPC APIs generate reports asynchronously. The command-line runner generates one report per invocation.
 Reports are cached in memory and can be sent to a supplied email address.
 
 Weather data is from Open-Meteo; nearby-place suggestions use OpenStreetMap Overpass.
@@ -23,15 +23,15 @@ java -jar target/ocean-weather-reporter-0.0.1-SNAPSHOT.jar "Miami Beach"
 The command prints one report and exits. To request email delivery, supply the email address
 as the second argument. Invalid input or a report generation error gives a nonzero exit status.
 
-### Start the HTTP API
+### Start the REST and gRPC APIs
 
-Start the application without a location to serve HTTP requests.
+Start the application without a location to serve both APIs.
 
 ```shell
 mvn spring-boot:run
 ```
 
-The API listens on port `8080` by default. Email delivery is enabled by `spring.mail.enabled`, which defaults to `true`.
+REST listens on port `8080` and gRPC on port `9090` by default. Email delivery is enabled by `spring.mail.enabled`, which defaults to `true`.
 For email delivery, set `WEATHER_REPORTER_SMTP_USERNAME` and `WEATHER_REPORTER_SMTP_PASSWORD`. The bundled configuration
 uses `smtp.gmail.com:587` with SMTP authentication and STARTTLS. Change the `spring.mail` properties in
 `src/main/resources/application.yml` to use another SMTP server.
@@ -72,6 +72,24 @@ A location outside `agent.max-coastal-distance-km` (default `30` km) becomes a f
 suggestions when available. Suggestions are searched within `agent.suggestion-radius-km` (default `100` km),
 ranked by distance to the nearest marine grid cell, and limited by `agent.suggestion-count` (default `3`).
 
+## gRPC
+
+The service contract is in `src/main/proto/weather.proto`. From the repository root, submit a report with `grpcurl`:
+
+```shell
+grpcurl -plaintext -import-path src/main/proto -proto weather.proto -d '{"location":"Lisbon, Portugal"}' localhost:9090 oceanweather.v1.WeatherService/SubmitReport
+```
+
+The response includes the task ID, its initial `PENDING` status, and a REST polling URL. Use the returned ID in `GetTask`:
+
+```shell
+grpcurl -plaintext -import-path src/main/proto -proto weather.proto -d '{"taskId":"550e8400-e29b-41d4-a716-446655440000"}' localhost:9090 oceanweather.v1.WeatherService/GetTask
+```
+
+Both APIs share task IDs. Invalid report fields or a malformed UUID return `INVALID_ARGUMENT`.
+A well-formed UUID with no matching task returns `NOT_FOUND`. If report generation fails,
+`GetTask` returns a successful RPC with task status `FAILED` and the error message.
+
 ## Report generation and delivery
 
 For a cache miss, the model is instructed to call `search_weather_and_ocean` before writing the report. The service
@@ -100,6 +118,7 @@ Configure application properties in `src/main/resources/application.yml`.
 | Property | Bundled default |
 | --- | --- |
 | `server.port` | `8080` |
+| `spring.grpc.server.port` | `9090` |
 | `spring.ai.openai.chat.options.model` | `gpt-4o-mini` |
 | `spring.ai.openai.chat.options.temperature` | `0.2` |
 | `agent.retry.max-attempts` | `3` |

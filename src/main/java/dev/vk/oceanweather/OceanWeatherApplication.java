@@ -21,6 +21,7 @@ public class OceanWeatherApplication {
     // run once from CLI with params: location, email
     new SpringApplicationBuilder(OceanWeatherApplication.class, WeatherReportRunner.class)
         .web(WebApplicationType.NONE)
+        .properties("spring.grpc.server.enabled=false")
         .run(args)
         .close();
   }
